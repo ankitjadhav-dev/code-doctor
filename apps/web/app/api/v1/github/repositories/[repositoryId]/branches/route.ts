@@ -7,6 +7,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const { organization } = await requireWorkspace(); const { repositoryId } = await params;
     const installationId = request.nextUrl.searchParams.get('installationId');
     if (!installationId) return NextResponse.json({ code: 'INVALID_REQUEST', message: 'Installation is required.' }, { status: 400 });
-    return NextResponse.json({ branches: await listBranches(organization.id, installationId, repositoryId) });
+    return NextResponse.json(await listBranches(organization.id, installationId, repositoryId, request.nextUrl.searchParams.get('cursor')));
   } catch { return NextResponse.json({ code: 'BRANCHES_UNAVAILABLE', message: 'Could not load authorized branches.' }, { status: 400 }); }
 }

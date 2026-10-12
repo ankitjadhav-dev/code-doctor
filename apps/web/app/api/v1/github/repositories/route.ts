@@ -7,8 +7,8 @@ export async function GET(request: NextRequest) {
     const { organization } = await requireWorkspace();
     const installationId = request.nextUrl.searchParams.get('installationId');
     if (!installationId) return NextResponse.json({ code: 'INVALID_REQUEST', message: 'Installation is required.' }, { status: 400 });
-    const remote = await listAuthorizedRepositories(organization.id, installationId);
-    const repositories = await Promise.all(remote.filter((repo) => !repo.archived).map((repo) => syncRepository(organization.id, installationId, repo.id)));
-    return NextResponse.json({ repositories: repositories.map((repo) => ({ id: repo.id, name: repo.name, fullName: repo.fullName, defaultBranch: repo.defaultBranch, private: repo.isPrivate })) });
+    const remote = await listAuthorizedRepositories(organization.id, installationId, request.nextUrl.searchParams.get('cursor'));
+    const repositories = await Promise.all(remote.repositories.filter((repo) => !repo.archived).map((repo) => syncRepository(organization.id, installationId, repo)));
+    return NextResponse.json({ repositories: repositories.map((repo) => ({ id: repo.id, name: repo.name, fullName: repo.fullName, defaultBranch: repo.defaultBranch, private: repo.isPrivate })), nextCursor: remote.nextCursor });
   } catch { return NextResponse.json({ code: 'REPOSITORIES_UNAVAILABLE', message: 'Could not load authorized repositories.' }, { status: 400 }); }
 }
