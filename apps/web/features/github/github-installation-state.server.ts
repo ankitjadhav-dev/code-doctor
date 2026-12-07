@@ -20,7 +20,7 @@ export function createGitHubInstallationState(input: StateSubject, secret: strin
 }
 
 export function verifyGitHubInstallationState(state: string | null, input: StateSubject, secret: string, now = Date.now()) {
-  if (!state) return false;
+  if (!state || state.length > 512 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(state)) return false;
   const [encodedPayload, signature, extra] = state.split('.');
   if (!encodedPayload || !signature || extra) return false;
   const expectedSignature = hmac(secret, `github-installation-state:${encodedPayload}`);

@@ -1,16 +1,17 @@
 import { db } from '@code-doctor/database';
-import { installationClient } from './github-app.server';
+import { installationClient, scopedInstallationClient } from './github-app.server';
 
 const PAGE_SIZE = 50;
 const MAX_PAGE = 100;
 type AuthorizedRepository = { id: string; name: string; fullName: string; defaultBranch: string | null; private: boolean; archived: boolean };
 function decodeCursor(cursor?: string | null) {
-  if (!cursor) return 1;
+  if (cursor == null) return 1;
+  if (!/^[A-Za-z0-9_-]{8,11}$/.test(cursor)) return null;
   try {
     const value = Buffer.from(cursor, 'base64url').toString('utf8');
     if (!/^page:[1-9]\d*$/.test(value)) return null;
     const page = Number(value.slice('page:'.length));
-    return Number.isSafeInteger(page) && page <= MAX_PAGE ? page : null;
+    return Number.isSafeInteger(page) && page <= MAX_PAGE && encodeCursor(page) === cursor ? page : null;
   } catch { return null; }
 }
 function encodeCursor(page: number) { return Buffer.from(`page:${page}`).toString('base64url'); }
@@ -35,7 +36,7 @@ export async function listBranches(organizationId: string, installationId: strin
   const repository = await db.repository.findFirst({ where: { id: repositoryId, organizationId, githubInstallationId: installationId } });
   if (!repository || !repository.ownerLogin) throw new Error('REPOSITORY_NOT_FOUND');
   const installation = await authorizedInstallation(organizationId, installationId);
-  const client = await installationClient(installation.installationId);
+  const client = await scopedInstallationClient(installation.installationId, repository.externalId);
   const remote = await client.rest.repos.get({ owner: repository.ownerLogin, repo: repository.name });
   if (String(remote.data.id) !== repository.externalId || remote.data.archived || remote.data.disabled) throw new Error('REPOSITORY_NOT_AUTHORIZED');
   const response = await client.rest.repos.listBranches({ owner: repository.ownerLogin, repo: repository.name, per_page: PAGE_SIZE, page });

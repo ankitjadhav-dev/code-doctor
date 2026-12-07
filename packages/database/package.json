@@ -8,7 +8,7 @@
     "generate": "prisma generate",
     "validate": "prisma validate",
     "migrate:dev": "prisma migrate dev",
-    "lint": "eslint src --max-warnings=0",
+    "lint": "eslint src prisma.config.ts --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },

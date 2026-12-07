@@ -1,22 +1,46 @@
-import { notFound } from 'next/navigation';
-import { CheckCircle2, Clock3, GitBranch } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { notFound, redirect } from 'next/navigation';
+import Link from 'next/link';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { ReportPreview } from '@/components/reports/report-preview';
+import { HealthSummary } from '@/components/reports/health-summary';
+import { PrintReport } from '@/components/reports/print-report';
 import { findAnalysisRunForOrganization } from '@/features/analyses/analysis-run-query.service';
 import { requireWorkspace } from '@/server/authorization';
 import { CancelAnalysisButton } from '@/features/analyses/cancel-analysis-button';
+import { ProcessAnalysisButton } from '@/features/analyses/process-analysis-button';
+import { processAction } from '@/features/analyses/analysis-process-policy';
+import { RunningRefresh } from '@/features/analyses/running-refresh';
+import { deriveHealthScores } from '@/features/analyses/analysis-health';
+import { FindingsExplorer } from '@/features/analyses/findings-explorer';
+import { AnalysisExplanations } from '@/features/explanations/analysis-explanations';
+import { env } from '@/lib/env';
 
-function timestamp(value: Date) { return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(value); }
-
+const format = (date: Date) => date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC';
 export default async function AnalysisReportPage({ params }: { params: Promise<{ analysisId: string }> }) {
   const { analysisId } = await params;
-  if (analysisId === 'demo-report') return <div><div className="mb-7"><p className="text-sm font-medium text-cyan-600 dark:text-cyan-400">Illustrative report · main</p><h1 className="mt-1 text-3xl font-semibold tracking-tight">northstar-web</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-400">A static preview of the report experience. No repository has been connected or analyzed.</p></div><ReportPreview /></div>;
-
+  if (analysisId === 'demo-report') redirect('/demo');
   const { organization } = await requireWorkspace();
   const run = await findAnalysisRunForOrganization(analysisId, organization.id);
   if (!run) notFound();
-
-  const isQueued = run.status === 'QUEUED';
-  return <div className="mx-auto max-w-4xl"><div className="mb-7"><Badge className="border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-900 dark:bg-cyan-950/40 dark:text-cyan-300">{run.status}</Badge><h1 className="mt-3 text-3xl font-semibold tracking-tight">{run.repository.fullName}</h1><p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{isQueued ? 'This request is queued. No repository source has been downloaded, executed, or analyzed.' : 'This request was cancelled before deterministic analysis began.'}</p></div><div className="grid gap-5 md:grid-cols-2"><Card><CardHeader><h2 className="font-semibold">{isQueued ? 'Queued analysis' : 'Cancelled analysis'}</h2></CardHeader><CardContent className="space-y-4 text-sm"><div className="flex items-center gap-2 text-cyan-700 dark:text-cyan-300"><Clock3 size={17} /><span className="font-medium">{run.statusDetail}</span></div><dl className="space-y-3"><div><dt className="text-slate-500">Branch</dt><dd className="mt-1 flex items-center gap-2 font-mono"><GitBranch size={15} />{run.branch}</dd></div><div><dt className="text-slate-500">Pinned commit SHA</dt><dd className="mt-1 break-all font-mono text-xs">{run.commitSha}</dd></div><div><dt className="text-slate-500">Queued at</dt><dd className="mt-1">{run.queuedAt ? timestamp(run.queuedAt) : 'Not recorded'}</dd></div></dl>{isQueued && <CancelAnalysisButton analysisId={run.id} />}</CardContent></Card><Card><CardHeader><h2 className="font-semibold">Lifecycle</h2><p className="mt-1 text-sm text-slate-500">Server-recorded events for this request.</p></CardHeader><CardContent><ol className="space-y-4">{run.events.map((event) => <li key={event.id} className="flex gap-3"><CheckCircle2 className="mt-0.5 shrink-0 text-emerald-500" size={17} /><div><p className="text-sm font-medium">{event.type.replaceAll('_', ' ')}</p><p className="text-sm text-slate-600 dark:text-slate-400">{event.message}</p><p className="mt-1 text-xs text-slate-500">{timestamp(event.createdAt)}</p></div></li>)}</ol></CardContent></Card></div></div>;
+  const complete = run.status === 'COMPLETED';
+  const coverage = complete && run.filesAnalyzed !== null && run.skippedFiles !== null && run.findingsTruncated !== null
+    ? { filesAnalyzed: run.filesAnalyzed, skippedFiles: run.skippedFiles, findingsTruncated: run.findingsTruncated, scoreVersion: run.scoreVersion, rulesEvaluated: run.rulesEvaluated } : null;
+  const health = coverage ? deriveHealthScores(run.findings, coverage) : null;
+  const finished = run.completedAt ?? run.failedAt;
+  const elapsed = run.startedAt && finished && +finished >= +run.startedAt ? (+finished - +run.startedAt) / 1000 : null;
+  const action = processAction(run);
+  return <div className="report-document mx-auto max-w-5xl space-y-5"><header className="mb-6"><div className="flex flex-wrap items-center justify-between gap-3 print:hidden"><Link href="/dashboard" className="text-sm text-cyan-700 dark:text-cyan-300">← Analysis history</Link>{complete && <PrintReport />}</div>
+    <p className="eyebrow mt-5">Commit report · {run.status}</p><h1 className="mt-2 break-all text-3xl font-semibold tracking-tight">{run.repository.fullName}</h1>
+    <p className="mt-2 break-all font-mono text-sm text-slate-500">{run.branch} · {run.commitSha}</p></header>
+    <Card className="report-panel"><CardHeader><h2 className="font-semibold">{complete ? 'Analysis complete' : 'Analysis request'}</h2><p className="text-sm text-slate-500">{run.statusDetail}</p></CardHeader>
+    <CardContent><p className="text-xs text-slate-500">Queued {format(run.queuedAt ?? run.createdAt)} · Processing attempts: {run.attempts}{elapsed !== null && <> · Last attempt: {elapsed.toFixed(1)} s</>}</p>
+      {action && <ProcessAnalysisButton analysisId={run.id} label={action} />}{run.status === 'QUEUED' && <CancelAnalysisButton analysisId={run.id} />}
+      {run.status === 'RUNNING' && <RunningRefresh until={run.leaseExpiresAt?.getTime() ?? 0} />}
+      <details className="mt-4 text-sm print:hidden"><summary className="cursor-pointer font-medium">Activity timeline ({run.events.length})</summary><ol className="mt-3 space-y-3 border-l pl-4">{run.events.map(e => <li key={e.id}><p className="font-medium">{e.type.replaceAll('_', ' ')}</p><p>{e.message}</p><time className="text-xs text-slate-500">{format(e.createdAt)}</time></li>)}</ol></details>
+    </CardContent></Card>
+    {complete && <><Card className="report-panel"><CardHeader><p className="eyebrow print:hidden">Deterministic results</p><h2 className="mt-1 text-xl font-semibold">Code health · scanned sample</h2></CardHeader><CardContent>
+      {health && coverage ? <HealthSummary health={health} coverage={coverage} /> : <p>No coverage baseline was recorded for this run, so no health score is shown. Start a new run for current scoring.</p>}
+      </CardContent></Card>
+      <Card className="report-panel"><CardHeader className="print:hidden"><h2 className="text-xl font-semibold">Findings &amp; evidence</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review each rule once. Expand a location to inspect its evidence and remediation options.</p></CardHeader><CardContent><FindingsExplorer analysisId={run.id} aiConfigured={Boolean(env.GEMINI_API_KEY)} findings={run.findings.map(({ id, category, severity, ruleId, title, description, evidence }) => ({ id, category, severity, ruleId, title, description, evidence: evidence.map(({filePath,startLine,startColumn,excerpt}) => ({filePath,startLine,startColumn,excerpt: run.filesAnalyzed === null ? null : excerpt})) }))} /></CardContent></Card>
+      {run.findings.length > 0 && <div className="print:hidden"><AnalysisExplanations analysisId={run.id} configured={Boolean(env.GEMINI_API_KEY)} /></div>}</>}
+    </div>;
 }

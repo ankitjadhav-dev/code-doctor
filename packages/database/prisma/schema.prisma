@@ -129,6 +129,7 @@ model Organization {
   repositories Repository[]
   analysisRuns AnalysisRun[]
   githubInstallations GitHubInstallation[]
+  explanationsRequestedAt DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 }
@@ -196,6 +197,13 @@ model AnalysisRun {
   queuedAt DateTime?
   failedAt DateTime?
   failureCode String?
+  attempts       Int       @default(0)
+  leaseExpiresAt DateTime?
+  filesAnalyzed  Int?
+  skippedFiles   Int?
+  findingsTruncated Boolean?
+  scoreVersion   Int       @default(1)
+  rulesEvaluated Int?
   startedAt      DateTime?
   completedAt    DateTime?
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -206,6 +214,7 @@ model AnalysisRun {
   findings       Finding[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
+  @@index([organizationId, status, leaseExpiresAt])
 }
 
 model AnalysisEvent {
@@ -258,6 +267,8 @@ model FindingEvidence {
   filePath  String
   startLine Int?
   endLine   Int?
+  startColumn Int?
+  endColumn   Int?
   excerpt   String?  @db.Text
   finding   Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())

@@ -6,7 +6,7 @@ const repositoryUpsert = vi.fn();
 const installationClient = vi.fn();
 
 vi.mock('@code-doctor/database', () => ({ db: { gitHubInstallation: { findFirst: installationFindFirst }, repository: { findFirst: repositoryFindFirst, upsert: repositoryUpsert } } }));
-vi.mock('./github-app.server', () => ({ installationClient }));
+vi.mock('./github-app.server', () => ({ installationClient, scopedInstallationClient: installationClient }));
 
 const installation = { id: 'installation_1', organizationId: 'org_1', installationId: 101, suspendedAt: null };
 const remoteRepository = { id: 42, name: 'doctor', full_name: 'acme/doctor', default_branch: 'main', private: true, archived: false, disabled: false };
@@ -46,10 +46,18 @@ describe('GitHub repository service', () => {
     expect(client.rest.apps.listReposAccessibleToInstallation).toHaveBeenNthCalledWith(2, { per_page: 50, page: 2 });
   });
 
-  it.each(['not-base64', Buffer.from('page:101').toString('base64url')])('rejects an invalid or excessive repository cursor', async (cursor) => {
+  it.each(['', 'not-base64', 'A'.repeat(2048), Buffer.from('page:12').toString('base64url') + '=', Buffer.from('page:02').toString('base64url'), Buffer.from('page:101').toString('base64url')])('rejects an invalid or excessive repository cursor', async (cursor) => {
     const { listAuthorizedRepositories } = await import('./github-repository.service');
     await expect(listAuthorizedRepositories('org_1', 'installation_1', cursor)).rejects.toThrow('INVALID_CURSOR');
     expect(installationClient).not.toHaveBeenCalled();
+  });
+
+  it('accepts the last supported page but never issues a cursor beyond it', async () => {
+    client.rest.apps.listReposAccessibleToInstallation.mockResolvedValue({ data: { repositories: [] }, headers: { link: '<https://api.github.com/installation/repositories?page=101>; rel="next"' } });
+    const { listAuthorizedRepositories } = await import('./github-repository.service');
+    const result = await listAuthorizedRepositories('org_1', 'installation_1', Buffer.from('page:100').toString('base64url'));
+    expect(result.nextCursor).toBeNull();
+    expect(client.rest.apps.listReposAccessibleToInstallation).toHaveBeenCalledWith({ per_page: 50, page: 100 });
   });
 
   it('rejects a repository that is not attached to the installation before listing branches', async () => {
@@ -74,6 +82,7 @@ describe('GitHub repository service', () => {
       .mockResolvedValueOnce({ data: [], headers: {} });
     const { listBranches } = await import('./github-repository.service');
     const first = await listBranches('org_1', 'installation_1', 'repository_1');
+    expect(installationClient).toHaveBeenCalledWith(101, '42');
     expect(first.branches).toEqual([{ name: 'main', commitSha: 'a'.repeat(40) }]);
     expect(first.nextCursor).toBeTruthy();
     const second = await listBranches('org_1', 'installation_1', 'repository_1', first.nextCursor);

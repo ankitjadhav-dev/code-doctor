@@ -2,9 +2,70 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme { --font-sans: var(--font-inter); }
+@media print {
+  @page {
+    margin: 14mm 13mm;
+    @top-left { content: ""; }
+    @top-center { content: ""; }
+    @top-right { content: ""; }
+    @bottom-left { content: ""; }
+    @bottom-right { content: ""; }
+    @bottom-center { content: "Code Doctor  ·  " counter(page) " / " counter(pages); font: 8pt system-ui; color: #475569; }
+  }
+  body:has(.report-document), body:has(.report-document) #workspace,
+  body:has(.report-document) .report-document, .report-document [class*="dark:bg-"] {
+    background: white !important; color: #111827 !important; box-shadow: none !important;
+  }
+  body:has(.report-document) aside, body:has(.report-document) a[href="#workspace"] { display: none !important; }
+  .report-document { max-width: none; padding: 0; }
+  .report-document h2, .report-document h3 { break-after: avoid; }
+  body:has(.report-document) { color-scheme: light; }
+  body:has(.report-document) nextjs-portal { display: none !important; }
+  body:has(.report-document) #workspace > div { padding: 0 !important; }
+  .report-document, .report-document * {
+    color: #111827 !important; box-shadow: none !important;
+    overflow-wrap: anywhere;
+  }
+  .report-document { font-size: 10pt; }
+  .report-document .report-evidence-print { font-size: 9pt; line-height: 1.35; }
+  .report-document .report-evidence-print code, .report-document .report-evidence-print pre {
+    white-space: pre-wrap; word-break: break-all; overflow: visible; max-width: 100%;
+  }
+  .report-document > header { margin: 0 0 3mm; }
+  .report-document > header .eyebrow { margin-top: 0; }
+  .report-document .report-panel { margin: 0; padding: 2.5mm 0; border: 0; border-top: 1px solid #94a3b8; border-radius: 0; }
+  .report-document .report-panel > div { padding: 0; }
+  .report-document .report-panel h2 { margin: 0 0 1mm; font-size: 13pt; }
+  .report-document .report-scores { display: grid; grid-template-columns: auto 1fr; gap: 6mm; }
+  .report-document .report-scores [role="img"] { width: 16mm; height: 16mm; font-size: 17pt; }
+  .report-document .report-scores dl { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3mm; }
+  .report-document .report-coverage { border-radius: 0; padding: 2mm 3mm; margin: 2mm 0; }
+  .report-document .report-scores dt, .report-document .report-coverage { font-size: 9pt; line-height: 1.35; }
+  .report-document .print-occurrence, .report-document .print-rule-start { break-inside: avoid; }
+  .report-document .print-rule + .print-rule { margin-top: 3mm; }
+  .report-document .print-evidence-heading small { font-size: 8.5pt; font-weight: 400; }
+  .report-document .print-rule h3 { margin: 1.5mm 0 0.5mm; }
+  .report-document .print-location {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); align-items: start;
+    gap: 4mm; margin-top: 1mm; padding: 1mm 2mm; border-left: 2px solid #94a3b8;
+  }
+  .report-document [role="img"] svg circle:first-child { stroke: #cbd5e1; }
+  .report-document [role="img"] svg circle:nth-child(2) { stroke: #155e75; }
+}
 
-* { border-color: rgb(226 232 240); }
+@theme { --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; }
+
+/* Defaults belong below utilities, or e.g. dark:border-slate-700 and error
+   borders are silently replaced by the same pale border in both themes. */
+@layer base {
+  *, ::before, ::after { border-color: var(--color-slate-200); }
+  :where(.dark, .dark *) { border-color: var(--color-slate-700); }
+}
 body { background: #f8fafc; color: #0f172a; }
 .dark body { background: #020617; color: #e2e8f0; }
+.eyebrow { font-size: .72rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #0e7490; }
+.dark .eyebrow { color: #67e8f9; }
+:where(a, button, select, input, summary):focus-visible { outline: 2px solid #0e7490; outline-offset: 3px; }
+.dark :where(a, button, select, input, summary):focus-visible { outline-color: #67e8f9; }
+.dark select option { background: #0f172a; color: #f8fafc; }
 .grid-pattern { background-image: linear-gradient(to right, rgb(148 163 184 / 0.11) 1px, transparent 1px), linear-gradient(to bottom, rgb(148 163 184 / 0.11) 1px, transparent 1px); background-size: 32px 32px; }

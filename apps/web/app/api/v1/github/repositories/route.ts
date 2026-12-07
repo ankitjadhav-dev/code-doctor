@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listAuthorizedRepositories, syncRepository } from '@/features/github/github-repository.service';
 import { requireWorkspace } from '@/server/authorization';
+import { allowControlRequest, tooManyRequests } from '@/server/control-plane-limits';
 
 export async function GET(request: NextRequest) {
   try {
     const { organization } = await requireWorkspace();
+    if (!allowControlRequest(organization.id)) return tooManyRequests();
     const installationId = request.nextUrl.searchParams.get('installationId');
     if (!installationId) return NextResponse.json({ code: 'INVALID_REQUEST', message: 'Installation is required.' }, { status: 400 });
     const remote = await listAuthorizedRepositories(organization.id, installationId, request.nextUrl.searchParams.get('cursor'));

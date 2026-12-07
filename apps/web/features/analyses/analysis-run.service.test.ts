@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const updateMany = vi.fn(); const eventCreate = vi.fn(); const findFirst = vi.fn(); const repositoryFindFirst = vi.fn(); const installationFindFirst = vi.fn(); const analysisCreate = vi.fn(); const installationClient = vi.fn();
 const transaction = vi.fn(async (callback: (tx: unknown) => unknown) => callback({ analysisRun: { updateMany, findFirst }, analysisEvent: { create: eventCreate } }));
 vi.mock('@code-doctor/database', () => ({ db: { $transaction: transaction, repository: { findFirst: repositoryFindFirst }, gitHubInstallation: { findFirst: installationFindFirst }, analysisRun: { create: analysisCreate } } }));
-vi.mock('@/features/github/github-app.server', () => ({ installationClient }));
+vi.mock('@/features/github/github-app.server', () => ({ scopedInstallationClient: installationClient }));
 
 describe('cancelQueuedAnalysis', () => {
   beforeEach(() => { vi.clearAllMocks(); findFirst.mockResolvedValue({ id: 'run_1', status: 'CANCELLED' }); });
@@ -38,6 +38,7 @@ describe('createQueuedAnalysis', () => {
     const { createQueuedAnalysis } = await import('./analysis-run.service');
     const request = { organizationId: 'org_1', userId: 'user_1', installationId: 'installation_1', repositoryId: 'repository_1', branch: 'main', commitSha: 'b'.repeat(40) };
     const run = await createQueuedAnalysis(request);
+    expect(installationClient).toHaveBeenCalledWith(101, '42');
     expect(getBranch).toHaveBeenCalledWith({ owner: 'acme', repo: 'doctor', branch: 'main' });
     expect(analysisCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ branch: 'main', commitSha: 'a'.repeat(40) }) }));
     expect(analysisCreate).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ commitSha: 'b'.repeat(40) }) }));

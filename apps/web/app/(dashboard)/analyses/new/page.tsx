@@ -1,4 +1,13 @@
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { ConnectAnalysisForm } from '@/features/github/connect-analysis-form';
-export default function NewAnalysisPage() { return <div className="mx-auto max-w-3xl"><Badge className="border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-900 dark:bg-cyan-950/40 dark:text-cyan-300">GitHub App connection</Badge><h1 className="mt-4 text-3xl font-semibold tracking-tight">Start a new analysis</h1><p className="mt-2 text-slate-600 dark:text-slate-400">Choose a repository installed for this workspace. Code Doctor records metadata and a pinned commit only.</p><Card className="mt-8"><CardHeader><h2 className="font-semibold">Repository source</h2><p className="mt-1 text-sm text-slate-500">GitHub App permissions are read-only and limited to repositories you authorize.</p></CardHeader><CardContent><ConnectAnalysisForm /></CardContent></Card></div>; }
+
+export default async function NewAnalysisPage({ searchParams }: { searchParams: Promise<{ github?: string }> }) {
+  const { github } = await searchParams;
+  return <div className="mx-auto max-w-3xl"><p className="eyebrow">GitHub · read-only access</p>
+    <h1 className="mt-2 text-3xl font-semibold tracking-tight">Start a new analysis</h1>
+    <p className="mt-2 text-slate-600 dark:text-slate-300">Choose an installation, repository and branch. Each report reviews one specific commit.</p>
+    {github === 'connected' && <p role="status" className="mt-4 rounded-lg border p-3 text-sm">Installation verified and linked. Choose a repository below.</p>}
+    {github === 'unverified' && <p role="alert" className="mt-4 rounded-lg border p-3 text-sm">Installation could not be verified. Try linking the existing installation below as the GitHub account that owns it.</p>}
+    <Card className="mt-6"><CardHeader><h2 className="font-semibold">Repository source</h2></CardHeader><CardContent><ConnectAnalysisForm /></CardContent></Card>
+  </div>;
+}

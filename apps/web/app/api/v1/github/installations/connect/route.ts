@@ -1,5 +1,23 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { requireWorkspace } from '@/server/authorization';
+import { githubApp } from '@/features/github/github-app.server';
+import { installationFailure } from '@/features/github/installation-errors';
 import { createGitHubInstallationState } from '@/features/github/github-installation-state.server';
-export async function POST() { try { const { user, organization } = await requireWorkspace(); if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) return NextResponse.json({ code: 'GITHUB_APP_NOT_CONFIGURED', message: 'GitHub App setup is required.' }, { status: 503 }); const url = new URL(`https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`); url.searchParams.set('state', createGitHubInstallationState({ userId: user.id, organizationId: organization.id }, env.AUTH_SECRET)); return NextResponse.json({ url: url.toString() }); } catch { return NextResponse.json({ code: 'UNAUTHORIZED', message: 'Sign in is required.' }, { status: 401 }); } }
+import { allowControlRequest, tooManyRequests } from '@/server/control-plane-limits';
+export async function POST(request: NextRequest) {
+  if (request.headers.get('origin') !== new URL(env.NEXT_PUBLIC_APP_URL).origin) return new Response(null, { status: 403 });
+  const workspace = await requireWorkspace().catch(() => null);
+  if (!workspace || workspace.role !== 'OWNER') return NextResponse.json({ message: 'Sign in as the workspace owner to connect GitHub.' }, { status: 403 });
+  if (!allowControlRequest(workspace.organization.id)) return tooManyRequests();
+  try {
+    const { data } = await githubApp().octokit.rest.apps.getAuthenticated();
+    if (!data?.slug) throw new Error('APP_UNAVAILABLE');
+    const url = new URL('https://github.com/apps/' + encodeURIComponent(data.slug) + '/installations/new');
+    url.searchParams.set('state', createGitHubInstallationState({ userId: workspace.user.id, organizationId: workspace.organization.id }, env.AUTH_SECRET));
+    return NextResponse.json({ url: url.toString() });
+  } catch (error) {
+    const { status, body } = installationFailure(error);
+    return NextResponse.json(body, { status });
+  }
+}
