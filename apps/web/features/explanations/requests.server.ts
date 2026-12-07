@@ -73,6 +73,21 @@ function diagnostic(error: unknown) {
 
 export function reviewFailure(error: unknown) {
   const [code, status, advice, retry] = diagnostic(error);
-  if (process.env.NODE_ENV === 'development') console.warn('[Code Doctor: review]', code);
-  return reviewJson({ code, message: advice + ' Your deterministic report is unchanged.' }, status, retry);
+
+  console.warn('[Code Doctor: review]', {
+    code,
+    status,
+    kind: error instanceof ProviderFailure
+      ? error.kind
+      : 'unknown',
+    reason: error instanceof ProviderFailure
+      ? error.reason
+      : 'unknown',
+  });
+
+  return reviewJson(
+    { code, message: advice + ' Your deterministic report is unchanged.' },
+    status,
+    retry
+  );
 }
