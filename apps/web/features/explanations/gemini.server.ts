@@ -73,10 +73,24 @@ export function geminiProvider(apiKey: string, model: string): ExplanationProvid
           }),
         });
         if (!response.ok) {
-          await response.body?.cancel();
-          throw new ProviderFailure(response.status === 429 ? 'limited' : 'unavailable',
-            [401,403].includes(response.status) ? 'access' : response.status === 404 ? 'model' : response.status === 400 ? 'request' : 'upstream');
-        }
+  console.warn('[Code Doctor: Gemini HTTP]', {
+    status: response.status,
+    model,
+  });
+
+  await response.body?.cancel();
+
+  throw new ProviderFailure(
+    response.status === 429 ? 'limited' : 'unavailable',
+    [401, 403].includes(response.status)
+      ? 'access'
+      : response.status === 404
+        ? 'model'
+        : response.status === 400
+          ? 'request'
+          : 'upstream'
+  );
+}
         const reply = await readEnvelope(response);
         // Gemini may split text or include opaque signatures/thought summaries.
         // Never return a thought or treat it as structured output.
