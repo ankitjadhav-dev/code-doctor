@@ -51,6 +51,8 @@ it('requires opt-in, sends no source to the provider and renders the verified re
   expect(fetch).not.toHaveBeenCalled();
   await user.click(button);
   expect(await screen.findByText(/This review covers 1 recorded finding/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Gemini-assisted review' })).toBeVisible();
+  expect(screen.queryByText('Built-in review guidance')).not.toBeInTheDocument();
   expect(mocks.plan.mock.calls[0]?.[0]).toEqual([{ ruleId: 'javascript/no-console', severity: 'LOW', count: 1 }]);
   expect(screen.getByText(/logger.info/)).toBeVisible();
   expect(screen.queryByText(/sensitive fixture/)).not.toBeInTheDocument();

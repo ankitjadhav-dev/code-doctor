@@ -95,6 +95,9 @@ export function guidanceFor(ruleId: string): Guidance | null {
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
 const priorities: Record<Severity, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 };
 export type RuleFact = { ruleId: RuleId; count: number; severity: Severity };
+function compareRuleFacts(a: RuleFact, b: RuleFact) {
+  return priorities[b.severity] - priorities[a.severity] || b.count - a.count || a.ruleId.localeCompare(b.ruleId);
+}
 export function ruleFacts(findings: ReadonlyArray<{ ruleId: string; severity: Severity }>) {
   const facts = new Map<RuleId, RuleFact>();
   for (const row of findings) {
@@ -105,8 +108,7 @@ export function ruleFacts(findings: ReadonlyArray<{ ruleId: string; severity: Se
     if (priorities[row.severity] > priorities[fact.severity]) fact.severity = row.severity;
     facts.set(ruleId, fact);
   }
-  return [...facts.values()].sort((a, b) =>
-    priorities[b.severity] - priorities[a.severity] || b.count - a.count || a.ruleId.localeCompare(b.ruleId));
+  return [...facts.values()].sort(compareRuleFacts);
 }
 
 export type ReviewChoice = { ruleId: string; firstStep: 'change' | 'verify' };
@@ -127,3 +129,8 @@ export function buildReview(facts: RuleFact[], choices: ReviewChoice[]) {
   };
 }
 export type Review = ReturnType<typeof buildReview>;
+
+export function buildBuiltinReview(facts: RuleFact[]): Review {
+  const choices = [...facts].sort(compareRuleFacts).map(({ ruleId }) => ({ ruleId, firstStep: 'verify' as const }));
+  return buildReview(facts, choices);
+}

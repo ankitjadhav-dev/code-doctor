@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Explicit opt-in smoke test only. One real Gemini request, using invented counts;
+// Explicit opt-in smoke only. One user request (up to three provider attempts), using invented counts;
 // no real account, workspace, repository identifiers or evidence are accessed.
 import { expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/v1/analyses/[analysisId]/explanations/route';
@@ -18,6 +18,7 @@ it.skipIf(process.env.CODE_DOCTOR_LIVE_GEMINI !== '1')('validates a Gemini plan 
   const res=await POST(new Request(origin+'/api/v1/analyses/smoke/explanations',init),{params:Promise.resolve({analysisId:'smoke'})});
   if (!res.ok) throw new Error('Guided review HTTP '+res.status+': '+(await res.json()).message);
   const review=await res.json();
+  expect(review.source).toBe('gemini'); // An outage fallback isn't proof of a live provider success.
   expect(review.recommendations).toHaveLength(1);
   expect(review.recommendations[0]).toMatchObject({ruleId:'javascript/no-empty-catch',severity:'MEDIUM',count:1});
 },55000);

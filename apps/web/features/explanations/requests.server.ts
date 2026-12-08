@@ -44,6 +44,29 @@ export async function reserveReview(organizationId: string) {
   });
   return reserved.count === 1;
 }
+
+// Called only after consent, authorization, projection and a successful reservation.
+// A rejected answer is not an outage: never turn a validation, binding or policy
+// failure into a successful result. Never serve a fallback for an abandoned request.
+export async function resolveGuidance<T>(
+  signal: AbortSignal, generate: () => Promise<T>, builtIn: () => T,
+) {
+  if (signal.aborted) throw new ProviderFailure('cancelled');
+  try {
+    const value = await generate();
+    if (signal.aborted) throw new ProviderFailure('cancelled');
+    return { source: 'gemini' as const, value };
+  } catch (error) {
+    if (signal.aborted) throw new ProviderFailure('cancelled');
+    if (!(error instanceof ProviderFailure)) throw error;
+    const outage = error.kind === 'timeout' || (error.kind === 'unavailable' &&
+      (error.reason === 'network' || (error.reason === 'upstream' &&
+        error.httpStatus !== undefined && error.httpStatus >= 500 && error.httpStatus < 600)));
+    if (!outage) throw error;
+    console.warn('[Code Doctor: built-in guidance]', diagnostic(error)[0]);
+    return { source: 'builtin' as const, value: builtIn() };
+  }
+}
 // Only these static codes and messages cross the request boundary. In particular,
 // never log arbitrary error names/messages, SDK errors, provider bodies or prompts.
 function diagnostic(error: unknown) {
@@ -77,12 +100,8 @@ export function reviewFailure(error: unknown) {
   console.warn('[Code Doctor: review]', {
     code,
     status,
-    kind: error instanceof ProviderFailure
-      ? error.kind
-      : 'unknown',
-    reason: error instanceof ProviderFailure
-      ? error.reason
-      : 'unknown',
+    kind: error instanceof ProviderFailure ? error.kind : 'unknown',
+    reason: error instanceof ProviderFailure ? error.reason : 'unknown',
   });
 
   return reviewJson(

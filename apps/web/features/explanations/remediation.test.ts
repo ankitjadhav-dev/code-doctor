@@ -97,7 +97,7 @@ describe('Gemini remediation wire contract', () => {
     ['invalid provider key', () => new Response(null, { status: 403 }), 'unavailable', 'access'],
     ['model unavailable', () => new Response(null, { status: 404 }), 'unavailable', 'model'],
     ['rate limited', () => new Response(null, { status: 429 }), 'limited', 'upstream'],
-    ['upstream failure', () => new Response(null, { status: 503 }), 'unavailable', 'upstream'],
+    ['non-retriable upstream failure', () => new Response(null, { status: 500 }), 'unavailable', 'upstream'],
   ] as const)('classifies %s without a paid retry', async (_label, respond, kind, reason) => {
     const fetcher = vi.fn().mockResolvedValue(respond());
     vi.stubGlobal('fetch', fetcher);

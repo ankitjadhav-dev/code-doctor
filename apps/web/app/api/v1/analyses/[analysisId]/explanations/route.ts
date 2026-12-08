@@ -1,9 +1,9 @@
 import { db } from '@code-doctor/database';
 import { env } from '@/lib/env';
 import { requireWorkspace } from '@/server/authorization';
-import { buildReview, ruleFacts } from '@/features/explanations/guidance';
+import { buildBuiltinReview, buildReview, ruleFacts } from '@/features/explanations/guidance';
 import { geminiProvider } from '@/features/explanations/gemini.server';
-import { consented, reserveReview, reviewFailure, reviewJson as json } from '@/features/explanations/requests.server';
+import { consented, reserveReview, resolveGuidance, reviewFailure, reviewJson as json } from '@/features/explanations/requests.server';
 
 export const maxDuration = 60;
 
@@ -26,7 +26,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ana
     if (!env.GEMINI_API_KEY) return json({ code: 'AI_CONFIGURATION', message: 'Gemini is not configured. Your deterministic report is unchanged.' }, 503);
     if (!await reserveReview(organizationId)) return json({ message: 'One AI request per workspace per minute. Try again shortly.' }, 429, true);
     const provider = geminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL);
-    return json(buildReview(facts, await provider.plan(facts, request.signal)), 200);
+    const { source, value } = await resolveGuidance(request.signal,
+      async () => buildReview(facts, await provider.plan(facts, request.signal)),
+      () => buildBuiltinReview(facts));
+    return json({ source, ...value }, 200);
   } catch (error) {
     return reviewFailure(error);
   }

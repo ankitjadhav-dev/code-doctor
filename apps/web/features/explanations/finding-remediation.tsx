@@ -14,16 +14,23 @@ function RemediationPanel({ analysisId, findingId, configured }: Props) {
   const [open, setOpen] = useState(false);
   const { result, consent, confirm, pending, blocked, retryHint, submit, error, dismissError } = useReviewRequest(
     `/api/v1/analyses/${encodeURIComponent(analysisId)}/findings/${encodeURIComponent(findingId)}/remediation`, 'share-finding-marker', data => {
-      if (!data || typeof data !== 'object' || !('findingId' in data) || data.findingId !== findingId ||
-        !('remediation' in data) || !data.remediation || typeof data.remediation !== 'object' ||
-        !('checks' in data.remediation) || !Array.isArray(data.remediation.checks)) throw new Error('Invalid response');
-      return data.remediation as Remediation;
+      if (!data || typeof data !== 'object' || !('source' in data) ||
+        (data.source !== 'gemini' && data.source !== 'builtin') || !('findingId' in data) || data.findingId !== findingId ||
+        !('remediation' in data) || !data.remediation || typeof data.remediation !== 'object') throw new Error('Invalid response');
+      const item = data.remediation as Partial<Remediation>;
+      if (typeof item.suggestion !== 'string' || typeof item.language !== 'string' || typeof item.before !== 'string' ||
+        (item.example !== null && typeof item.example !== 'string') ||
+        (data.source === 'gemini' && item.question !== null && typeof item.question !== 'string') ||
+        !Array.isArray(item.checks) || !item.checks.every(check => typeof check === 'string')) throw new Error('Invalid response');
+      return { source: data.source, suggestion: item.suggestion, language: item.language, before: item.before,
+        example: item.example, checks: item.checks, question: data.source === 'gemini' ? item.question : null };
     });
   if (!configured) return <p className="text-xs text-slate-500 dark:text-slate-400">Gemini remediation is off. The deterministic guidance above remains available.</p>;
-  return <section aria-label="Finding-specific Gemini suggestion" className="mt-4 border-t pt-3 text-sm dark:border-slate-700">
+  return <section aria-label="Finding-specific remediation" className="mt-4 border-t pt-3 text-sm dark:border-slate-700">
     {!open ? <Button type="button" variant="outline" size="sm" aria-expanded={false} onClick={() => setOpen(true)}>Explore a Gemini suggestion</Button> :
       result ? <div aria-live="polite" className="space-y-3">
-        <p className="font-semibold">AI-assisted suggestion · unverified</p>
+        <h5 className="font-semibold">{result.source === 'builtin' ? 'Built-in remediation guidance' : 'Gemini AI-assisted suggestion · unverified'}</h5>
+        {result.source === 'builtin' && <p className="text-sm text-slate-600 dark:text-slate-300">The AI provider is temporarily unavailable. These steps come from Code Doctor’s rule catalog.</p>}
         <p>{result.suggestion}</p>
         <div><p className="text-xs font-medium">Before · retained {result.language} marker</p><code className="mt-1 inline-block rounded border px-2 py-1 dark:border-slate-700">{result.before}</code></div>
         {result.example && <div><p className="text-xs font-medium">After · illustrative pattern, not a diff</p><pre className="mt-1 overflow-x-auto rounded bg-slate-950 p-3 text-xs text-slate-100"><code>{result.example}</code></pre></div>}

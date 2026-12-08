@@ -4,8 +4,13 @@ import { AnalysisExplanations } from './analysis-explanations';
 import { FindingRemediation } from './finding-remediation';
 
 const panels = [
-  { name: 'aggregate review', button: 'Generate review plan', setup: () => render(<AnalysisExplanations analysisId="run" configured />) },
-  { name: 'finding remediation', button: 'Request suggestion', setup: () => {
+  { name: 'aggregate review', button: 'Generate review plan', fallbackTitle: 'Built-in review guidance',
+    body: { summary: 'Review one console call.', recommendations: [{ count: 1, ruleId: 'javascript/no-console', title: 'Console call',
+      why: 'Check the logging context.', first: 'Inspect the arguments.', then: 'Remove temporary output.', example: 'logger.info(message);' }] },
+    setup: () => render(<AnalysisExplanations analysisId="run" configured />) },
+  { name: 'finding remediation', button: 'Request suggestion', fallbackTitle: 'Built-in remediation guidance',
+    body: { findingId: 'item', remediation: { before: 'console', language: 'TypeScript', suggestion: 'Remove temporary output.',
+      example: 'logger.info(message);', question: 'Is this a provider-only question?', checks: ['Inspect the arguments.'] } }, setup: () => {
     const view = render(<FindingRemediation analysisId="run" findingId="item" configured />);
     fireEvent.click(screen.getByRole('button', { name: 'Explore a Gemini suggestion' }));
     return view;
@@ -95,5 +100,31 @@ describe.each(panels)('$name request UX', ({ setup, button }) => {
     await act(async () => fireEvent.click(go));
     expect(screen.getByRole('alert')).toHaveTextContent(/unreadable or mismatched/);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe.each(panels)('$name result provenance', ({ setup, button, fallbackTitle, body }) => {
+  it('labels built-in guidance, keeps examples illustrative, and never attributes a provider question to it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...body, source: 'builtin' })));
+    setup();
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: button })));
+    expect(screen.getByRole('heading', { name: fallbackTitle })).toBeVisible();
+    expect(screen.getByText(/AI provider is temporarily unavailable/)).toBeVisible();
+    expect(screen.getByText(/illustrative/i)).toBeVisible();
+    expect(screen.getByText(/logger\.info/)).toBeVisible();
+    expect(screen.queryByText(/Gemini|AI-assisted|provider-only question/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, 'unrecognized'])('rejects missing or unsupported source (%s) even when the rest looks valid', async source => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...body, source })));
+    setup();
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: button })));
+    expect(screen.getByRole('alert')).toHaveTextContent(/unreadable or mismatched/);
+    expect(screen.queryByText(/logger\.info/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: fallbackTitle })).not.toBeInTheDocument();
   });
 });

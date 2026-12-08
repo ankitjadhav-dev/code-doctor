@@ -64,7 +64,7 @@ describe('evidence-constrained reviews', () => {
       vi.stubGlobal('fetch', fetcher);
       await expect(provider.plan(facts, signal)).rejects.toMatchObject({ kind: 'timeout' });
       expect(timeout).toHaveBeenCalledWith(45000);
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher).not.toHaveBeenCalled();
     } finally { timeout.mockRestore(); }
   });
 });

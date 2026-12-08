@@ -113,3 +113,12 @@ export function buildRemediation(fact: RemediationFact, raw: unknown) {
   };
 }
 export type Remediation = ReturnType<typeof buildRemediation>;
+
+export function buildBuiltinRemediation(fact: RemediationFact): Remediation {
+  return buildRemediation(fact, {
+    ruleId: fact.ruleId,
+    strategy: 'primary',
+    question: '',
+    checks: checkPlans['intent-regression'],
+  });
+}

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Explicit, one-request provider smoke. No database, user session, path or repository input.
+// Explicit provider smoke (up to three attempts). No database, user session, path or repository input.
 import { expect, it } from 'vitest';
 import { geminiProvider, ProviderFailure } from './gemini.server';
 import { buildRemediation, type RemediationFact } from './remediation';

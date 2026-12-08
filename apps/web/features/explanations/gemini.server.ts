@@ -9,7 +9,8 @@ export interface ExplanationProvider {
 
 export class ProviderFailure extends Error {
   constructor(readonly kind: 'limited' | 'unavailable' | 'timeout' | 'cancelled',
-    readonly reason: 'network' | 'access' | 'model' | 'request' | 'upstream' | 'size' | 'envelope' | 'blocked' | 'token_limit' | 'json' | 'schema' | 'binding' = 'network') { super(kind); }
+    readonly reason: 'network' | 'access' | 'model' | 'request' | 'upstream' | 'size' | 'envelope' | 'blocked' | 'token_limit' | 'json' | 'schema' | 'binding' = 'network',
+    readonly httpStatus?: number) { super(kind); }
 }
 
 const plan = z.object({ recommendations: z.array(z.object({
@@ -37,7 +38,7 @@ async function readEnvelope(response: Response) {
       if (chunk.done) break;
       bytes += chunk.value.byteLength;
       if (bytes > 32768) {
-        await reader.cancel();
+        void reader.cancel().catch(() => {});
         throw new ProviderFailure('unavailable', 'size');
       }
       text += decoder.decode(chunk.value, { stream: true });
@@ -53,55 +54,65 @@ async function readEnvelope(response: Response) {
   } finally { reader.releaseLock(); }
 }
 
+function waitBeforeRetry(attempt: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const base = 1000 * 2 ** (attempt - 1);
+  const delay = base + Math.floor(Math.random() * 201);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, delay);
+    function abort() { clearTimeout(timer); reject(signal.reason); }
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
 export function geminiProvider(apiKey: string, model: string): ExplanationProvider {
   // Only a model identifier is configurable. Host, path prefix, transport and tools are fixed.
   if (!/^gemini-[a-z0-9][a-z0-9.-]{0,70}$/.test(model)) throw new ProviderFailure('unavailable','model');
   async function generate(instruction: string, context: unknown, schema: object, signal: AbortSignal): Promise<unknown> {
-      const deadline = AbortSignal.timeout(45000);
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, deadline]),
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: instruction }] },
-            contents: [{ role: 'user', parts: [{ text: JSON.stringify(context) }] }],
-            generationConfig: {
-              maxOutputTokens: 2048, responseMimeType: 'application/json',
-              ...(model === 'gemini-3.1-flash-lite' && {thinkingConfig:{thinkingLevel:'MINIMAL'}}),
-              responseJsonSchema: schema,
-            },
-          }),
-        });
-        if (!response.ok) {
-  console.warn('[Code Doctor: Gemini HTTP]', {
-    status: response.status,
-    model,
-  });
-
-  await response.body?.cancel();
-
-  throw new ProviderFailure(
-    response.status === 429 ? 'limited' : 'unavailable',
-    [401, 403].includes(response.status)
-      ? 'access'
-      : response.status === 404
-        ? 'model'
-        : response.status === 400
-          ? 'request'
-          : 'upstream'
-  );
-}
-        const reply = await readEnvelope(response);
-        // Gemini may split text or include opaque signatures/thought summaries.
-        // Never return a thought or treat it as structured output.
-        const answer = reply.candidates[0]!.content.parts
-          .filter(part => !part.thought).map(part => part.text ?? '').join('');
-        if (!answer || answer.length > 8192) throw new ProviderFailure('unavailable','envelope');
-        try { return JSON.parse(answer); } catch { throw new ProviderFailure('unavailable','json'); }
-      } catch (error) {
-        if (error instanceof ProviderFailure) throw error;
-        throw new ProviderFailure(deadline.aborted ? 'timeout' : signal.aborted ? 'cancelled' : 'unavailable');
+    const deadline = AbortSignal.timeout(45000);
+    const combined = AbortSignal.any([signal, deadline]);
+    const init: RequestInit = {
+      method: 'POST', cache: 'no-store', redirect: 'error', signal: combined,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: instruction }] },
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(context) }] }],
+        generationConfig: {
+          maxOutputTokens: 2048, responseMimeType: 'application/json',
+          ...(model === 'gemini-3.1-flash-lite' && { thinkingConfig: { thinkingLevel: 'MINIMAL' } }),
+          responseJsonSchema: schema,
+        },
+      }),
+    };
+    try {
+      for (let attempt = 1; ; attempt++) {
+        combined.throwIfAborted();
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init);
+        if (response.ok) {
+          const reply = await readEnvelope(response);
+          combined.throwIfAborted();
+          // Never include thought text in application output.
+          const answer = reply.candidates[0]!.content.parts.filter(part => !part.thought).map(part => part.text ?? '').join('');
+          if (!answer || answer.length > 8192) throw new ProviderFailure('unavailable', 'envelope');
+          try { return JSON.parse(answer); } catch { throw new ProviderFailure('unavailable', 'json'); }
+        }
+        const status = response.status;
+        console.warn('[Code Doctor: Gemini HTTP]', { status, model, attempt });
+        // Do not parse/log error bodies or let their teardown extend the operation's deadline.
+        void response.body?.cancel().catch(() => {});
+        if (attempt < 3 && (status === 502 || status === 503 || status === 504)) {
+          await waitBeforeRetry(attempt, combined);
+          continue;
+        }
+        throw new ProviderFailure(status === 429 ? 'limited' : 'unavailable',
+          status === 401 || status === 403 ? 'access' : status === 404 ? 'model' : status === 400 ? 'request' : 'upstream', status);
       }
+    } catch (error) {
+      if (combined.aborted) throw new ProviderFailure(deadline.aborted && combined.reason === deadline.reason ? 'timeout' : 'cancelled');
+      if (error instanceof ProviderFailure) throw error;
+      // An ambiguous transport failure is not evidence that the provider did not process the request.
+      throw new ProviderFailure('unavailable', 'network');
+    }
   }
   return {
     async plan(facts, signal) {

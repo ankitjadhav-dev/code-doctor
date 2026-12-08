@@ -41,6 +41,9 @@ it('requires separate finding-specific consent, then shows unverified bounded he
   expect(fetch).not.toHaveBeenCalled();
   await user.click(go);
   expect(await screen.findByText(/AI-assisted suggestion · unverified/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: /Gemini AI-assisted suggestion/ })).toBeVisible();
+  expect(screen.getByText('Should callers handle the absence of a value?')).toBeVisible();
+  expect(screen.queryByText('Built-in remediation guidance')).not.toBeInTheDocument();
   expect(screen.getByText(/After · illustrative pattern/)).toBeVisible();
   expect(screen.getByText('catch')).toBeVisible();
   expect(mocks.remediate.mock.calls[0]?.[0]).toEqual({ ruleId: 'javascript/no-empty-catch', severity: 'MEDIUM', marker: 'catch', language: 'TypeScript' });

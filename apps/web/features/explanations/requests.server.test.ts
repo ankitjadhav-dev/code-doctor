@@ -61,7 +61,11 @@ describe('safe review diagnostics', () => {
       const body = await response.json();
       expect(body).toEqual({ code, message: expect.stringContaining('deterministic report is unchanged') });
       expect(body.message).not.toContain(error.message);
-      expect(log.mock.calls).toEqual([['[Code Doctor: review]', code]]);
+      expect(log.mock.calls).toEqual([['[Code Doctor: review]', {
+        code, status,
+        kind: error instanceof ProviderFailure ? error.kind : 'unknown',
+        reason: error instanceof ProviderFailure ? error.reason : 'unknown',
+      }]]);
     } finally { log.mockRestore(); vi.unstubAllEnvs(); }
   });
 });

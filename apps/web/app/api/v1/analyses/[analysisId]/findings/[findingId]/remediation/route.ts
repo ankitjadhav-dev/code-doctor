@@ -2,8 +2,8 @@ import { db } from '@code-doctor/database';
 import { env } from '@/lib/env';
 import { requireWorkspace } from '@/server/authorization';
 import { geminiProvider } from '@/features/explanations/gemini.server';
-import { buildRemediation, canonicalTokens, projectRemediation } from '@/features/explanations/remediation';
-import { consented, reserveReview, reviewFailure, reviewJson as json } from '@/features/explanations/requests.server';
+import { buildBuiltinRemediation, buildRemediation, canonicalTokens, projectRemediation } from '@/features/explanations/remediation';
+import { consented, reserveReview, resolveGuidance, reviewFailure, reviewJson as json } from '@/features/explanations/requests.server';
 
 export const maxDuration = 60;
 export async function POST(request: Request, { params }: { params: Promise<{ analysisId: string; findingId: string }> }) {
@@ -28,6 +28,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ana
     if (!env.GEMINI_API_KEY) return json({ code: 'AI_CONFIGURATION', message: 'Gemini is not configured. The deterministic report is unchanged.' }, 503);
     if (!await reserveReview(organizationId)) return json({ message: 'One AI request per workspace per minute. Try again shortly.' }, 429, true);
     const provider = geminiProvider(env.GEMINI_API_KEY, env.GEMINI_MODEL);
-    return json({ findingId, remediation: buildRemediation(fact, await provider.remediate(fact, request.signal)) }, 200);
+    const { source, value: remediation } = await resolveGuidance(request.signal,
+      async () => buildRemediation(fact, await provider.remediate(fact, request.signal)),
+      () => buildBuiltinRemediation(fact));
+    return json({ source, findingId, remediation }, 200);
   } catch (error) { return reviewFailure(error); }
 }
